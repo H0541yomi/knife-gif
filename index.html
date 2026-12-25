@@ -3,71 +3,66 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#12402b" />
-    <title>Knife GIF: cut a slab of clay into your picture</title>
+    <meta name="theme-color" content="#fff6e6" />
+    <title>Chop Chop: a knife cuts clay into your picture</title>
     <meta name="description" content="Give it an image. A knife chops a plain slab of clay until your picture appears. Download it as a GIF." />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='2' y='2' width='13' height='13' rx='4' fill='%23f79a3e'/><rect x='17' y='2' width='13' height='13' rx='4' fill='%232fb7b0'/><rect x='2' y='17' width='13' height='13' rx='4' fill='%23ffe08a'/><rect x='17' y='17' width='13' height='13' rx='4' fill='%23e0566a'/></svg>" />
   </head>
   <body>
     <main>
+      <h1 aria-label="Chop Chop"><span class="tiles" aria-hidden="true"><span class="tile"><b>C</b><b>C</b></span><span class="tile"><b>H</b><b>H</b></span><span class="tile"><b>O</b><b>O</b></span><span class="tile"><b>P</b><b>P</b></span><span class="tile"><b>C</b><b>C</b></span><span class="tile"><b>H</b><b>H</b></span><span class="tile"><b>O</b><b>O</b></span><span class="tile"><b>P</b><b>P</b></span></span></h1>
+
       <section class="board" aria-label="Preview">
-        <canvas id="stage" width="1280" height="800" role="img" aria-label="A knife cutting a slab of clay into your picture"></canvas>
-        <button id="replay" type="button">Replay</button>
+        <div class="groove">
+          <canvas id="stage" width="1280" height="800" role="img" aria-label="A knife chopping a slab of clay into your picture"></canvas>
+          <img id="gif" alt="Your finished GIF" hidden />
+          <button id="replay" class="clay dough" type="button">Again</button>
+        </div>
       </section>
 
       <form id="controls">
-        <header>
-          <h1>Cut a slab into your picture</h1>
-          <p>Every slice splits the clay, and each piece takes the average colour of its spot.</p>
-        </header>
-
-        <label class="picker">
+        <label class="picker clay dough">
           <input id="file" type="file" accept="image/*" />
-          <span>Choose an image</span>
-          <small>or drop or paste one anywhere</small>
+          <span>Pick a picture</span>
+          <small>or drop it, or paste it</small>
         </label>
 
-        <fieldset>
-          <legend>Pieces along the long side</legend>
-          <div class="segments">
-            <label><input type="radio" name="detail" value="32" /><span>32</span></label>
-            <label><input type="radio" name="detail" value="64" /><span>64</span></label>
-            <label><input type="radio" name="detail" value="128" checked /><span>128</span></label>
+        <fieldset class="clay dough">
+          <legend>How small do we chop?</legend>
+          <div class="choices">
+            <label><input type="radio" name="detail" value="32" /><span class="clay"><canvas class="swatch" data-columns="8" aria-hidden="true"></canvas>Chunky</span></label>
+            <label><input type="radio" name="detail" value="64" /><span class="clay"><canvas class="swatch" data-columns="16" aria-hidden="true"></canvas>Medium</span></label>
+            <label><input type="radio" name="detail" value="128" checked /><span class="clay"><canvas class="swatch" data-columns="32" aria-hidden="true"></canvas>Fine</span></label>
           </div>
         </fieldset>
 
-        <fieldset>
-          <legend>GIF size in pixels</legend>
-          <div class="segments">
-            <label><input type="radio" name="size" value="400" /><span>400</span></label>
-            <label><input type="radio" name="size" value="560" checked /><span>560</span></label>
-            <label><input type="radio" name="size" value="800" /><span>800</span></label>
+        <fieldset class="clay dough">
+          <legend>How big is the GIF?</legend>
+          <div class="choices">
+            <label><input type="radio" name="size" value="360" /><span class="clay">Small</span></label>
+            <label><input type="radio" name="size" value="480" checked /><span class="clay">Medium</span></label>
+            <label><input type="radio" name="size" value="720" /><span class="clay">Large</span></label>
           </div>
         </fieldset>
 
-        <label class="field">
-          <span>Length <output id="seconds-value">14 s</output></span>
-          <input type="range" name="seconds" min="6" max="30" value="14" />
-        </label>
-
-        <label class="field">
-          <span>Closing caption</span>
-          <input type="text" name="caption" value="完成啦！" maxlength="40" autocomplete="off" placeholder="None" />
-        </label>
-
-        <button id="make" type="submit"><span>Make the GIF</span></button>
+        <button id="make" type="submit">
+          <span class="slices" aria-hidden="true"><i class="slice"></i><i class="slice"></i><i class="slice"></i><i class="slice"></i><i class="slice"></i><i class="slice"></i><i class="slice"></i><i class="slice"></i></span>
+          <span class="label">Chop it!</span>
+          <svg class="cleaver" viewBox="0 0 120 60" aria-hidden="true">
+            <path d="M4 8h70v44H12q-8 0-8-8z" fill="#dfe5e4" /><path d="M4 44h70v8H12q-8 0-8-8z" fill="#fff" />
+            <circle cx="16" cy="19" r="4" fill="#8d9896" /><rect x="72" y="12" width="46" height="14" rx="7" class="handle" />
+          </svg>
+        </button>
+        <a id="download" class="clay" hidden>Download <small id="download-size"></small></a>
+        <p id="status" role="status"></p>
       </form>
-      <p id="status" role="status"></p>
-
-      <section id="result" hidden>
-        <img id="gif" alt="Your finished GIF" />
-        <a id="download">Download GIF <span id="download-size"></span></a>
-      </section>
     </main>
     <footer>
-      Runs in your browser; your image is never uploaded. Inspired by
-      <a href="https://x.com/rexie_ll/status/2136498570878718077">this clip</a>.
-      <a href="https://github.com/H0541yomi/knife-gif">Source</a>
+      <p class="clay dough">
+        Your picture never leaves this browser. After
+        <a href="https://x.com/rexie_ll/status/2136498570878718077">this clip</a>.
+        <a href="https://github.com/H0541yomi/knife-gif">Source</a>
+      </p>
     </footer>
     <script type="module" src="/src/main.js"></script>
   </body>

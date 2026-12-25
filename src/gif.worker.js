@@ -1,10 +1,10 @@
 import { GIFEncoder, nearestColorIndex, quantize } from 'gifenc';
 
 // 4x4 ordered dither: fixed in place, so still areas stay identical between frames and compress away.
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((level) => (level / 15 - 0.5) * 9);
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((level) => (level / 15 - 0.5) * 3);
 const TRANSPARENT = 255;
 // Pixels this close to what is already on screen are left alone, which shrinks files a lot.
-const TOLERANCE = 6;
+const TOLERANCE = 9;
 
 const encoder = GIFEncoder();
 const cache = new Int16Array(65536).fill(-1);

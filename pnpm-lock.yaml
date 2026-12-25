@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@fontsource/bagel-fat-one':
+        specifier: ^6.0.0
+        version: 6.0.0
       gifenc:
         specifier: ^1.0.3
         version: 1.0.3
@@ -20,6 +23,9 @@ importers:
         version: 8.4.6
 
 packages:
+
+  '@fontsource/bagel-fat-one@6.0.0':
+    resolution: {integrity: sha512-DyepbDRbXiIOWNAun+s4kiDwmJDQTBWqolMuQo6FR1U6zKPKUxEZLRNyiU9hIf6ivnyHiELSqKUqysB/V9zxjg==}
 
   '@oxc-project/types@0.164.0':
     resolution: {integrity: sha512-1JjEcP70HexWwqyVcprAljkmeuPuX455ayiUrqnbXEt3NeN/N0+qxCkln3Gywccyd625TfmrqY3nwoLyKO6r6g==}
@@ -295,6 +301,8 @@ packages:
         optional: true
 
 snapshots:
+
+  '@fontsource/bagel-fat-one@6.0.0': {}
 
   '@oxc-project/types@0.164.0': {}
 

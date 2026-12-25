@@ -3,8 +3,16 @@ export const SLAB_THICKNESS = 0.7;
 export const SLAB_LENGTH = 6;
 export const STEP = 1 / 240;
 
-const LEAD_SECONDS = 0.45;
-const TAIL_SECONDS = 2;
+// Pacing measured from the chop sounds in the original clip.
+const FIRST_CHOP = 1.66;
+const KNIFE_ENTRY = 0.75;
+// Seconds between the last chop of one round and the first chop of the next.
+const ROUND_GAPS = [1.05, 0.94, 0.84, 0.73, 0.71, 0.61, 0.57, 0.5, 0.5, 0.44, 0.41, 0.38, 0.36];
+// Seconds between chops: a [first, second] round for each cut count 1, 2, 4 ... 64.
+const CHOP_INTERVALS = [[0.6, 0.6], [0.54, 0.49], [0.367, 0.34], [0.227, 0.214], [0.142, 0.134], [0.072, 0.067], [0.0365, 0.034]];
+/** Share of a chop's interval that passes before the blade lands. */
+const IMPACT_PHASE = 0.35;
+const FINAL_HOLD = 3;
 const BLADE_HALF_THICKNESS = 0.05;
 const HEEL_CLEARANCE = 0.35;
 
@@ -57,30 +65,32 @@ export function createAverager({ data, width, height }) {
 
 /**
  * Decides the whole choreography up front so playback and export are identical.
- * Halves the longer side of the pieces each stage until the long side holds `detail` pieces.
+ * Halves the longer side of the pieces each round until the long side holds `detail` pieces, at the original clip's pace.
  */
-export function planCuts(width, depth, detail, seconds) {
+export function planCuts(width, depth, detail) {
   const stages = [];
   const count = { x: 1, z: 1 };
   let previousAxis = 'z';
+  let nextChop = FIRST_CHOP;
   for (;;) {
     const difference = width / count.x - depth / count.z;
     const axis = Math.abs(difference) < 1e-6 ? (previousAxis === 'x' ? 'z' : 'x') : difference > 0 ? 'x' : 'z';
-    if (count[axis] * 2 > detail) break;
-    stages.push({ axis, cuts: count[axis], weight: 0.75 + 0.14 * Math.log2(count[axis]) });
+    const cuts = count[axis];
+    // Stop at the full count once pieces are nearly square; another cut would only make them slivers.
+    const ratio = (width / count.x) / (depth / count.z);
+    const isFinished = Math.max(count.x, count.z) === detail && Math.max(ratio, 1 / ratio) < Math.SQRT2;
+    if (isFinished || cuts * 2 > detail) break;
+    const isSecondRound = stages.some((stage) => stage.cuts === cuts);
+    const period = CHOP_INTERVALS[Math.log2(cuts)][Number(isSecondRound)];
+    const chopStart = nextChop - IMPACT_PHASE * period;
+    const start = stages.at(-1)?.end ?? KNIFE_ENTRY;
+    stages.push({ axis, cuts, period, firstChop: nextChop, start, travel: chopStart - start, end: chopStart + cuts * period });
+    nextChop += (cuts - 1) * period + ROUND_GAPS[stages.length - 1];
     count[axis] *= 2;
     previousAxis = axis;
   }
-  const totalWeight = stages.reduce((sum, stage) => sum + stage.weight, 0);
-  let start = LEAD_SECONDS;
-  for (const stage of stages) {
-    stage.start = start;
-    stage.duration = (stage.weight / totalWeight) * (seconds - LEAD_SECONDS - TAIL_SECONDS);
-    stage.travel = Math.min(0.5, stage.duration * 0.38);
-    stage.period = (stage.duration - stage.travel) / stage.cuts;
-    start += stage.duration;
-  }
-  return { stages, columns: count.x, rows: count.z, cutsEnd: start };
+  const cutsEnd = stages.at(-1).end;
+  return { stages, columns: count.x, rows: count.z, cutsEnd, seconds: cutsEnd + FINAL_HOLD };
 }
 
 /**
@@ -88,13 +98,13 @@ export function planCuts(width, depth, detail, seconds) {
  * Each piece is a reduced soft body (slide, lean and squash springs) that collides with its grid neighbours.
  */
 export class Simulation {
-  /** Prepares a run for one picture; `seconds` is the full animation length. */
-  constructor({ average, aspect, detail, seconds }) {
+  /** Prepares a run for one picture; its length follows from the number of cuts. */
+  constructor({ average, aspect, detail }) {
     this.average = average;
     this.width = aspect >= 1 ? SLAB_LENGTH : SLAB_LENGTH * aspect;
     this.depth = aspect >= 1 ? SLAB_LENGTH / aspect : SLAB_LENGTH;
-    this.seconds = seconds;
-    this.plan = planCuts(this.width, this.depth, detail, seconds);
+    this.plan = planCuts(this.width, this.depth, detail);
+    this.seconds = this.plan.seconds;
     this.reset();
   }
 
@@ -158,16 +168,15 @@ export class Simulation {
     const stage = stages[index];
     const elapsed = time - stage.start;
     if (elapsed < stage.travel) {
-      const lead = index === 0 ? LEAD_SECONDS : 0;
       const from = index === 0 ? parked : lastPose(stages[index - 1]);
       const to = this.poseFor(stage.axis, this.cutFraction(stage, 0), hover(stage));
-      this.knife = travel(from, to, (elapsed + lead) / (stage.travel + lead), 0.35);
+      this.knife = travel(from, to, elapsed / stage.travel, 0.35);
       return;
     }
     const progress = (elapsed - stage.travel) / stage.period;
     const cut = Math.min(stage.cuts - 1, Math.floor(progress));
     const phase = progress - cut;
-    const down = phase < 0.4 ? (phase / 0.4) ** 2 : phase < 0.52 ? 1 : 1 - smooth(clamp((phase - 0.52) / 0.48, 0, 1));
+    const down = phase < IMPACT_PHASE ? (phase / IMPACT_PHASE) ** 2 : phase < 0.52 ? 1 : 1 - smooth(clamp((phase - 0.52) / 0.48, 0, 1));
     const next = Math.min(cut + 1, stage.cuts - 1);
     const slide = smooth(clamp((phase - 0.62) / 0.38, 0, 1));
     const fraction = mix(this.cutFraction(stage, cut), this.cutFraction(stage, next), slide);
@@ -184,7 +193,7 @@ export class Simulation {
     const { stages } = this.plan;
     while (this.stageIndex < stages.length) {
       const stage = stages[this.stageIndex];
-      const due = stage.start + stage.travel + (this.cutIndex + 0.3) * stage.period;
+      const due = stage.firstChop + this.cutIndex * stage.period;
       if (time < due) return;
       this.split(stage.axis, stage.axis === 'x' ? this.cutIndex * 2 : stage.cuts - 1 - this.cutIndex);
       if (++this.cutIndex === stage.cuts) {

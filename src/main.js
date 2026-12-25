@@ -1,10 +1,11 @@
+import '@fontsource/bagel-fat-one/latin-400.css';
 import './style.css';
 import sampleUrl from './sample.svg?url';
 import { ClayScene } from './scene.js';
 import { createAverager, Simulation } from './simulation.js';
 
-const FRAMES_PER_SECOND = 20;
-const HOLD_SECONDS = 1.5;
+// GIF timing works in hundredths of a second, so this is exactly 6 per frame.
+const FRAMES_PER_SECOND = 100 / 6;
 const MAX_SAMPLE_SIZE = 768;
 const MAX_ASPECT = 2.6;
 
@@ -14,7 +15,6 @@ const stage = element('stage');
 const stageContext = stage.getContext('2d');
 const statusText = element('status');
 const makeButton = element('make');
-const result = element('result');
 
 let clayScene;
 let picture;
@@ -49,12 +49,12 @@ async function readPicture(url) {
   context.fillRect(0, 0, canvas.width, canvas.height);
   context.drawImage(image, (fullWidth - width) / 2, (fullHeight - height) / 2, width, height, 0, 0, canvas.width, canvas.height);
   const average = createAverager(context.getImageData(0, 0, canvas.width, canvas.height));
-  return { average, aspect: width / height, handleColor: pickHandleColor(average) };
+  return { average, aspect: width / height, accent: pickAccent(average) };
 }
 
-/** Finds the picture's most vivid area so the knife handle matches it, as in the original clip. */
-function pickHandleColor(average) {
-  let best = [0.01, 0.24, 0.1];
+/** Finds the picture's most vivid area; the knife handle and tablecloth both use it. */
+function pickAccent(average) {
+  let best = [0.03, 0.4, 0.17];
   let bestVividness = 0.12;
   for (let index = 0; index < 256; index++) {
     const x = index % 16;
@@ -63,17 +63,74 @@ function pickHandleColor(average) {
     const vividness = Math.max(...color) - Math.min(...color);
     if (vividness > bestVividness) {
       bestVividness = vividness;
-      best = color.map((channel) => channel * 0.6);
+      best = color;
     }
   }
   return best;
 }
 
+/** Gives an element a clay colour, livened up from a muddy average, with ink that stays readable on it. */
+function paintClay(target, color) {
+  const mean = (color[0] + color[1] + color[2]) / 3;
+  const lively = color.map((channel) => Math.min(0.92, Math.max(0.03, mean + (channel - mean) * 1.45)));
+  const luminance = lively[0] * 0.2126 + lively[1] * 0.7152 + lively[2] * 0.0722;
+  target.style.setProperty('--clay', `color(srgb-linear ${lively.join(' ')})`);
+  target.style.setProperty('--ink', luminance > 0.2 ? '#2b1710' : '#fff8ec');
+}
+
+/** Dresses the whole page in the picture's colours, so the interface is itself cut from the picture. */
+function paintPage({ average, aspect, accent }) {
+  const root = document.documentElement;
+  paintClay(root, accent);
+  root.style.setProperty('--accent', root.style.getPropertyValue('--clay'));
+  const cell = (index) => {
+    const x = index % 4;
+    const y = index >> 2;
+    return average(x / 4, y / 2, (x + 1) / 4, (y + 1) / 2);
+  };
+  document.querySelectorAll('.tile').forEach((tile, index) => {
+    paintClay(tile, cell(index));
+    tile.getAnimations().forEach((animation) => animation.cancel());
+    if (isPlaying) {
+      tile.animate([{ transform: 'scale(1.12, 0.8)' }, { transform: 'scale(0.95, 1.07)', offset: 0.45 }, { transform: 'none' }],
+        { duration: 420, delay: index * 35, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
+    }
+  });
+  makeButton.querySelectorAll('.slice').forEach((slice, index) => paintClay(slice, cell(index)));
+  // The main button takes the picture colour that stands out most from the cloth.
+  const distance = (color) => color.reduce((sum, channel, index) => sum + Math.abs(channel - accent[index]), 0);
+  const standout = Array.from({ length: 1024 }, (_, index) => {
+    const x = index % 32;
+    const y = index >> 5;
+    return average(x / 32, y / 32, (x + 1) / 32, (y + 1) / 32);
+  }).reduce((best, color) => {
+    const score = (candidate) => distance(candidate) * (0.05 + Math.max(...candidate) - Math.min(...candidate));
+    return score(color) > score(best) ? color : best;
+  });
+  paintClay(makeButton, standout);
+  paintClay(element('download'), standout);
+
+  document.querySelectorAll('.swatch').forEach((swatch) => {
+    const columns = Number(swatch.dataset.columns);
+    const rows = Math.max(1, Math.round(columns / Math.min(1.8, Math.max(0.8, aspect))));
+    swatch.width = columns;
+    swatch.height = rows;
+    const context = swatch.getContext('2d');
+    for (let index = 0; index < columns * rows; index++) {
+      const x = index % columns;
+      const y = Math.floor(index / columns);
+      const color = average(x / columns, y / rows, (x + 1) / columns, (y + 1) / rows);
+      context.fillStyle = `color(srgb-linear ${color.join(' ')})`;
+      context.fillRect(x, y, 1, 1);
+    }
+  });
+}
+
 /** Rebuilds the run from the current picture and settings, then starts it from the uncut slab. */
 function restart() {
   if (!picture || isExporting) return;
-  simulation = new Simulation({ ...picture, detail: Number(form.elements.detail.value), seconds: Number(form.elements.seconds.value) });
-  clayScene.prepare(simulation, picture.handleColor);
+  simulation = new Simulation({ ...picture, detail: Number(form.elements.detail.value) });
+  clayScene.prepare(simulation, picture.accent.map((channel) => channel * 0.6));
   stage.width = clayScene.canvas.width;
   stage.height = clayScene.canvas.height;
   stage.style.aspectRatio = `${stage.width} / ${stage.height}`;
@@ -81,45 +138,41 @@ function restart() {
   draw(stageContext, 0);
 }
 
-/** Draws one moment, clay plus closing caption, into any 2D canvas; preview and export both use it. */
+/** Draws one moment into any 2D canvas; preview and export both use it. */
 function draw(context, time) {
   simulation.advanceTo(time);
   clayScene.render(simulation);
-  const { width, height } = context.canvas;
   context.imageSmoothingQuality = 'high';
-  context.drawImage(clayScene.canvas, 0, 0, width, height);
-  const caption = form.elements.caption.value.trim();
-  const opacity = Math.min(1, Math.max(0, (time - simulation.plan.cutsEnd - 0.7) / 0.35));
-  if (!caption || !opacity) return;
-  context.save();
-  context.globalAlpha = opacity;
-  context.textAlign = 'center';
-  context.textBaseline = 'middle';
-  const font = (size) => `800 ${size}px ui-rounded, "Hiragino Maru Gothic ProN", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`;
-  let size = Math.min(width, height) * 0.13;
-  context.font = font(size);
-  size *= Math.min(1, (width * 0.84) / context.measureText(caption).width);
-  context.font = font(size);
-  context.lineJoin = 'round';
-  context.lineWidth = size * 0.16;
-  context.strokeStyle = 'rgba(40, 28, 20, 0.75)';
-  context.strokeText(caption, width / 2, height * 0.8);
-  context.fillStyle = '#fff';
-  context.fillText(caption, width / 2, height * 0.8);
-  context.restore();
+  context.drawImage(clayScene.canvas, 0, 0, context.canvas.width, context.canvas.height);
+}
+
+/** Chops the main button in step with the export, or makes it whole again when given null. */
+function showProgress(progress) {
+  document.body.classList.toggle('exporting', progress !== null);
+  const slices = [...makeButton.querySelectorAll('.slice')];
+  slices.forEach((slice, index) => slice.classList.toggle('cut', progress !== null && progress >= (index + 1) / slices.length));
+  makeButton.style.setProperty('--progress', progress ?? 0);
+  makeButton.style.setProperty('--chopped', Math.floor((progress ?? 0) * slices.length) / slices.length);
+  makeButton.querySelector('.label').textContent = progress === null ? 'Chop it!' : `${Math.round(progress * 100)}%`;
+}
+
+/** Puts the finished GIF on the board, or clears it when the picture or a setting changes. */
+function showResult(url) {
+  element('gif').hidden = element('download').hidden = !url;
+  if (url) element('gif').src = url;
 }
 
 /** Keeps the live preview looping whenever no export is using the renderer. */
 function animate() {
   requestAnimationFrame(animate);
-  if (!simulation || isExporting || !isPlaying) return;
+  if (!simulation || isExporting || !isPlaying || !element('gif').hidden) return;
   const time = (performance.now() - startedAt) / 1000;
-  if (time > simulation.seconds + HOLD_SECONDS) {
+  if (time > simulation.seconds) {
     simulation.reset();
     startedAt = performance.now();
-  } else if (time <= simulation.seconds + 0.1) {
+  } else {
     // Cap catch-up so a slow device plays in slow motion instead of freezing.
-    if (time - simulation.time > 0.1 && time < simulation.seconds) startedAt = performance.now() - (simulation.time + 0.1) * 1000;
+    if (time - simulation.time > 0.1) startedAt = performance.now() - (simulation.time + 0.1) * 1000;
     draw(stageContext, (performance.now() - startedAt) / 1000);
   }
 }
@@ -134,8 +187,9 @@ async function loadBlob(blob, name) {
     if (load !== loadCount || isExporting) return;
     picture = loaded;
     fileName = name.replace(/\.[^.]*$/, '') || 'picture';
-    result.hidden = true;
+    showResult(null);
     report('');
+    paintPage(picture);
     restart();
   } catch {
     report('That file could not be read as an image. Try a PNG, JPG or WebP.', true);
@@ -150,8 +204,8 @@ async function exportGif() {
   restart();
   isExporting = true;
   form.inert = true;
-  document.body.classList.add('exporting');
-  result.hidden = true;
+  showResult(null);
+  showProgress(0);
   const worker = new Worker(new URL('./gif.worker.js', import.meta.url), { type: 'module' });
   const ask = (message, transfer = []) => new Promise((resolve, reject) => {
     worker.onmessage = ({ data }) => resolve(data);
@@ -170,7 +224,6 @@ async function exportGif() {
       return context.getImageData(0, 0, canvas.width, canvas.height).data;
     };
 
-    report('Mixing colours…');
     const moments = [0, 0.12, 0.25, 0.4, 0.55, 0.7, 0.85, 1, 1];
     const samples = new Uint32Array(moments.length * Math.ceil((canvas.width * canvas.height) / 5));
     let sampleCount = 0;
@@ -186,23 +239,19 @@ async function exportGif() {
     const frameCount = Math.round(simulation.seconds * FRAMES_PER_SECOND);
     for (let frame = 0; frame <= frameCount; frame++) {
       const pixels = capture(frame / FRAMES_PER_SECOND);
-      const delay = frame === frameCount ? HOLD_SECONDS * 1000 : 1000 / FRAMES_PER_SECOND;
-      await ask({ type: 'frame', pixels, width: canvas.width, height: canvas.height, delay }, [pixels.buffer]);
-      report(`Cutting… ${Math.round((frame / frameCount) * 100)}%`);
-      makeButton.style.setProperty('--progress', frame / frameCount);
+      await ask({ type: 'frame', pixels, width: canvas.width, height: canvas.height, delay: 1000 / FRAMES_PER_SECOND }, [pixels.buffer]);
+      showProgress(frame / frameCount);
     }
     const { bytes } = await ask({ type: 'finish' });
     URL.revokeObjectURL(resultUrl);
     resultUrl = URL.createObjectURL(new Blob([bytes], { type: 'image/gif' }));
-    element('gif').src = resultUrl;
     const download = element('download');
     download.href = resultUrl;
     download.download = `${fileName}-cut.gif`;
     element('download-size').textContent = `${(bytes.length / 1e6).toFixed(1)} MB`;
-    result.hidden = false;
-    report('');
-    download.focus({ preventScroll: true });
-    result.scrollIntoView({ block: 'nearest', behavior: isPlaying ? 'smooth' : 'auto' });
+    showResult(resultUrl);
+    report('Your GIF is ready.');
+    download.focus();
   } catch (error) {
     console.error(error);
     report('The GIF could not be made. Try a smaller size or fewer pieces.', true);
@@ -210,8 +259,7 @@ async function exportGif() {
     worker.terminate();
     isExporting = false;
     form.inert = false;
-    document.body.classList.remove('exporting');
-    makeButton.style.removeProperty('--progress');
+    showProgress(null);
     restart();
   }
 }
@@ -239,9 +287,11 @@ function connectInputs() {
     const file = event.clipboardData.files[0];
     if (file) loadBlob(file, file.name);
   });
-  form.addEventListener('input', ({ target }) => {
-    element('seconds-value').textContent = `${form.elements.seconds.value} s`;
-    if (target.name === 'detail' || target.name === 'seconds') restart();
+  form.addEventListener('change', ({ target }) => {
+    if (target.type !== 'radio') return;
+    showResult(null);
+    report('');
+    if (target.name === 'detail') restart();
   });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -249,6 +299,7 @@ function connectInputs() {
   });
   element('replay').addEventListener('click', () => {
     isPlaying = true;
+    showResult(null);
     restart();
   });
 }
