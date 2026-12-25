@@ -172,10 +172,6 @@ legend { float: left; width: 100%; padding: 0; margin-bottom: 10px; text-align: 
 #status { padding: 10px 14px; border-radius: 14px; background: var(--dough); }
 #status.error { background: #b3261e; color: #fff; }
 
-footer { padding: 8px 40px 28px; }
-footer p { display: inline-block; margin: 0; padding: 10px 18px; font-size: 16px; }
-footer a { color: inherit; text-underline-offset: 3px; }
-
 @media (hover: hover) and (pointer: fine) {
   .tile:hover b:first-child { transform: translate(-5px, -3px) rotate(-5deg); }
   .tile:hover b:last-child { transform: translate(5px, 4px) rotate(4deg); }
@@ -191,7 +187,6 @@ footer a { color: inherit; text-underline-offset: 3px; }
   .board { justify-self: center; padding: 14px 14px 18px; border-radius: 36px; }
   .board::before { display: none; }
   #stage { max-height: 52dvh; }
-  footer { padding: 0 16px 28px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
